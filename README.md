@@ -37,7 +37,7 @@ Deep learning based text-to-speech (TTS) systems have been evolving rapidly with
 ```
 # 1. Create environment
 sudo apt-get install libsndfile1-dev ffmpeg enchant
-conda create -n tts-env
+conda create -n tts-env python=3.9
 conda activate tts-env
 
 # 2. Setup PyTorch
@@ -82,12 +82,29 @@ Trained model weight and config files can be downloaded at [this link.](https://
 ```
 python3 -m TTS.bin.synthesize --text <TEXT> \
     --model_path <LANG>/fastpitch/best_model.pth \
-    --config_path <LANG>/config.json \
+    --config_path <LANG>/fastpitch/config.json \
     --vocoder_path <LANG>/hifigan/best_model.pth \
     --vocoder_config_path <LANG>/hifigan/config.json \
+    --speakers_file_path <LANG>/fastpitch/speakers.pth \
+    --speaker_idx female \
     --out_path <OUT_PATH>
 ```
 
 ---
 Code Reference: [https://github.com/coqui-ai/TTS](https://github.com/coqui-ai/TTS)
 `
+
+### Fine-tuning FastPitch on a speaker dataset
+
+Use paired recordings and transcripts for the target language. The IndicTTS formatter in `main.py` reads UTF-8 pipe-separated metadata with one line per utterance, for example `utt001|नमस्ते दुनिया|female`. Place the corresponding file at `wavs-22k/utt001.wav` under the dataset directory. Provide separate `metadata_train.csv` and `metadata_test.csv` files and use the same speaker names in both. Keep the pretrained model's audio settings; for the released Hindi model use mono 22,050 Hz recordings. Upsampling 16 kHz audio changes its sample rate but cannot restore lost high frequencies.
+
+From the repository root, in the environment created by the CPU installer in the inference guide:
+
+```sh
+inference/.venv-indic-tts/bin/python main.py --model fastpitch --language hi \
+    --dataset_path /path/to/dataset --speaker all \
+    --pretrained_checkpoint_path /path/to/hi/fastpitch/best_model.pth \
+    --output_path output/hi-speaker --dashboard_logger tensorboard
+```
+
+The default tokenizer uses characters drawn from the training transcripts. With `--use_phonemes false`, the phoneme language setting is unused. Check the printed vocabulary and restored layers. Warm-starting transfers compatible weights and creates the speaker mapping from the training and evaluation metadata. An unrelated speaker map or a new name alone cannot supply a learned voice. Use distinct held-out utterances to evaluate pronunciation and speaker similarity before using the resulting model.
