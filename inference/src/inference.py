@@ -29,7 +29,7 @@ class TextToSpeechEngine:
         self.models = models
         # TODO: Ability to instantiate models by accepting standard paths or auto-downloading
 
-        code_mixed_found = False
+        code_mixed_found = "en+hi" in models
         if allow_transliteration:
             # Initialize Indic-Xlit models for the languages corresponding to TTS models
             from ai4bharat.transliteration import XlitEngine
@@ -44,10 +44,9 @@ class TextToSpeechEngine:
                     # If it's a code-mixed model like Hinglish, we need Hindi Xlit for non-English words
                     # TODO: Make it mandatory irrespective of `allow_transliteration` boolean
                     lang = lang.split("+")[1]
-                    code_mixed_found = True
                 xlit_langs.add(lang)
 
-            self.xlit_engine = XlitEngine(xlit_langs, beam_width=6)
+            self.xlit_engine = XlitEngine(xlit_langs, beam_width=6) if xlit_langs else None
         else:
             self.xlit_engine = None
 
@@ -118,13 +117,13 @@ class TextToSpeechEngine:
             byte_io = io.BytesIO()
             scipy_wav_write(byte_io, self.target_sr, raw_audio)
             # Encode WAV fileobject as base64 for transmission via JSON
-            encoded_bytes = base64.b64encode(byte_io.read())
+            encoded_bytes = base64.b64encode(byte_io.getvalue())
             encoded_string = encoded_bytes.decode()
             speech_response = AudioFile(audioContent=encoded_string)
 
             output_list.append(speech_response)
 
-        audio_config = AudioConfig(language=Language(sourceLanguage=lang))
+        audio_config = AudioConfig(language=Language(sourceLanguage=lang), samplingRate=self.target_sr)
         return TTSResponse(audio=output_list, config=audio_config)
 
     def infer_from_text(

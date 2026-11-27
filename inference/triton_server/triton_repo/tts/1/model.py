@@ -98,21 +98,19 @@ class TritonPythonModel:
       generated_audios = []
       
       for input_text, speaker_id, lang_id in zip(input_texts, speaker_ids, lang_ids):
-        if lang_id in self.supported_lang_codes and speaker_id in self.supported_speaker_ids:
-          # generated_audio = self.engine.models[lang_id].tts(input_text, speaker_id)
-          generated_audio = self.engine.infer_from_text(input_text, lang=lang_id, speaker_name=speaker_id, transliterate_roman_to_native=ENABLE_XLIT)
+        if lang_id not in self.supported_lang_codes:
+          available = ", ".join(sorted(self.supported_lang_codes))
+          error = f"Language {lang_id!r} is not loaded. Loaded languages: {available}."
+        elif speaker_id not in self.supported_speaker_ids or (lang_id == "brx" and speaker_id == "male"):
+          error = f"Unsupported speaker {speaker_id!r} for language {lang_id!r}."
         else:
-          raise NotImplementedError("Language not supported")
-          # generated_audio = [0]
-         
-        generated_audios.append(generated_audio)
-      
-      out_tensor_0 = pb_utils.Tensor("OUTPUT_GENERATED_AUDIO",
-                      np.array(generated_audios, dtype=np.float32))
-
-       
-      inference_response = pb_utils.InferenceResponse(
-        output_tensors=[out_tensor_0])
-      responses.append(inference_response)
+          audio = self.engine.infer_from_text(input_text, lang=lang_id, speaker_name=speaker_id, transliterate_roman_to_native=ENABLE_XLIT)
+          generated_audios.append(audio)
+          continue
+        responses.append(pb_utils.InferenceResponse(error=pb_utils.TritonError(error)))
+        break
+      else:
+        out_tensor = pb_utils.Tensor("OUTPUT_GENERATED_AUDIO", np.array(generated_audios, dtype=np.float32))
+        responses.append(pb_utils.InferenceResponse(output_tensors=[out_tensor]))
 
     return responses
