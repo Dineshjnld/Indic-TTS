@@ -29,7 +29,7 @@ from TTS.utils.audio import AudioProcessor
 from TTS.utils.io import load_checkpoint
 from tqdm.auto import tqdm
 
-from utils import str2bool
+from TTS.bin.synthesize import str2bool
 
 
 def get_arg_parser():
@@ -93,6 +93,7 @@ def get_arg_parser():
 
     # training - logging parameters 
     parser.add_argument('--run_description', default='None', type=str)
+    parser.add_argument('--dashboard_logger', default='wandb', choices=['wandb', 'tensorboard'])
     parser.add_argument('--output_path', default='output', type=str)
     parser.add_argument('--test_delay_epochs', default=0, type=int)   
     parser.add_argument('--print_step', default=100, type=int)
@@ -532,7 +533,7 @@ def main(args):
         # trainer - loggging
         print_step=args.print_step,
         plot_step=args.plot_step,
-        dashboard_logger='wandb',
+        dashboard_logger=args.dashboard_logger,
         wandb_entity='indic-asr',
         # trainer - checkpointing
         save_step=args.save_step,
@@ -593,6 +594,13 @@ def main(args):
             args.vocoder_path = None
             args.vocoder_config_path = None
 
+        aligner_scheduler = {}
+        if "lr_scheduler_aligner" in FastPitchConfig.__dataclass_fields__:
+            aligner_scheduler = dict(lr_scheduler_aligner=args.lr_scheduler_aligner,
+                                     lr_scheduler_aligner_params=lr_scheduler_aligner_params)
+        elif args.use_separate_optimizers:
+            raise ValueError("Separate aligner scheduling requires a compatible FastPitchConfig.")
+
         config = FastPitchConfig(
             **base_tts_config,
             model_args = ForwardTTSArgs(
@@ -614,8 +622,7 @@ def main(args):
             return_wav= return_wav,
             compute_linear_spec=compute_linear_spec,
             aligner_epochs=args.aligner_epochs,
-            lr_scheduler_aligner=args.lr_scheduler_aligner,
-            lr_scheduler_aligner_params = lr_scheduler_aligner_params
+            **aligner_scheduler
         )
 
         if not config.model_args.use_aligner:
@@ -695,7 +702,7 @@ def main(args):
     else:
         config.num_speakers = 1
     if args.pretrained_checkpoint_path:
-        checkpoint_state = torch.load(args.pretrained_checkpoint_path)['model']
+        checkpoint_state = torch.load(args.pretrained_checkpoint_path, map_location='cpu')['model']
         print(" > Partial model initialization...")
         model_dict = model.state_dict()
         for k, v in checkpoint_state.items():
@@ -704,7 +711,7 @@ def main(args):
         # 1. filter out unnecessary keys
         pretrained_dict = {k: v for k, v in checkpoint_state.items() if k in model_dict}
         # 2. filter out different size layers
-        pretrained_dict = {k: v for k, v in pretrained_dict.items() if v.numel() == model_dict[k].numel()}
+        pretrained_dict = {k: v for k, v in pretrained_dict.items() if v.shape == model_dict[k].shape}
         # 3. overwrite entries in the existing state dict
         model_dict.update(pretrained_dict)
         model.load_state_dict(model_dict)
